@@ -34,7 +34,21 @@ func IsMiniMaxOfficialImageChannel(channel model.ModelChannel, modelName string)
 }
 
 func isMiniMaxMetasoChannel(channel model.ModelChannel) bool {
-	return IsMiniMaxChannel(channel) && strings.TrimRight(strings.TrimSpace(channel.BaseURL), "/") == "https://metaso.cn/api/minimax"
+	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(channel.BaseURL), "/"))
+	return err == nil && IsMiniMaxChannel(channel) && parsed.Scheme == "https" && strings.EqualFold(parsed.Host, "metaso.cn") && (parsed.Path == "" || parsed.Path == "/api/minimax")
+}
+
+// MiniMaxChannelBaseURL 将秘塔根地址补齐为统一 API 前缀，其他渠道保持原地址。
+func MiniMaxChannelBaseURL(baseURL string) string {
+	baseURL = normalizeModelChannelBaseURL(baseURL)
+	if isMiniMaxMetasoChannel(model.ModelChannel{Protocol: ModelChannelProtocolMiniMax, BaseURL: baseURL}) {
+		return "https://metaso.cn/api/minimax"
+	}
+	return baseURL
+}
+
+func IsMetasoHappyWanChannel(channel model.ModelChannel, modelName string) bool {
+	return IsMiniMaxChannel(channel) && strings.EqualFold(strings.TrimSpace(modelName), "happywan")
 }
 
 func IsMiniMaxMetasoImageChannel(channel model.ModelChannel, modelName string) bool {

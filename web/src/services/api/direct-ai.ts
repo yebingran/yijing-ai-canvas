@@ -1,3 +1,4 @@
+import { miniMaxBaseUrl } from "@/lib/minimax-video";
 import { readFileAsDataUrl } from "@/lib/image-utils";
 import { apiPost } from "@/services/api/request";
 import { resolveMediaUrl, uploadRemoteMediaToServer } from "@/services/file-storage";
@@ -77,7 +78,7 @@ export async function requestDirectImages(config: AiConfig, provider: DirectAIPr
     let createHeaders: Record<string, string> | undefined;
     if (provider === "metaso") {
         const channel = requireDirectChannel(config);
-        const baseUrl = channel.baseUrl.trim().replace(/\/+$/, "");
+        const baseUrl = miniMaxBaseUrl(channel.baseUrl);
         prepared = {
             plan: { url: `${baseUrl}/v2/image_generation`, contentType: "application/json", protocol: undefined },
             requestBody: body, apiKey: channel.apiKey, protocol: metasoImageProtocol,

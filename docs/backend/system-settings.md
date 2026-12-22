@@ -150,3 +150,11 @@ description: settings 表中 public 和 private 配置结构说明
 | --- | --- | --- |
 | `enabled` | boolean | 是否开启定时同步，默认开启 |
 | `cron` | string | Cron 表达式，默认每天 0 点 |
+
+## 秘塔 HappyWan 渠道
+
+- 协议选择 `minimax`（界面显示「MiniMax & METASO」），模型 ID 为 `happywan`，推荐 Base URL 为 `https://metaso.cn`。原 `https://metaso.cn/api/minimax` 作为同一 API 前缀输入也可使用。
+- 创建使用 `POST /api/minimax/v2/video_generation`，查询使用 `GET /api/minimax/v2/query/video_generation/{taskId}`；不会向网站的 `/videos` 页面发请求。
+- 模型列表从 `GET /api/minimax/v1/models` 读取；连接测试只验证列表与模型权限，不提交付费生成任务。
+- HappyWan 参数使用小写分辨率 480p / 720p / 1080p、2–45 整数秒，素材通过 `content` 数组传递。首尾帧与普通参考素材互斥，音轨开关放在 `model_parameters.generate_audio`，水印使用 `aigc_watermark`。
+- 规范来源：[秘塔完整 API 文档](https://metaso.cn/minimax-h3/api-docs/llms.txt)。本次没有新增数据表或配置字段。

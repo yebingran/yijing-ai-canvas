@@ -59,18 +59,28 @@ func init() {
 
 	minimax := compatible
 	minimax.buildURL = func(channel model.ModelChannel, path string) string {
-		return normalizeModelChannelBaseURL(channel.BaseURL) + path
+		return MiniMaxChannelBaseURL(channel.BaseURL) + path
 	}
 	minimax.models = func(channel model.ModelChannel) ([]string, error) {
+		if isMiniMaxMetasoChannel(channel) {
+			channel.BaseURL = MiniMaxChannelBaseURL(channel.BaseURL) + "/v1"
+			return fetchOpenAIAdminChannelModels(channel)
+		}
 		models := MiniMaxModels()
 		if isMiniMaxOfficialChannel(channel) {
 			models = append(models, miniMaxImageModels[:]...)
-		} else if isMiniMaxMetasoChannel(channel) {
-			models = append(models, miniMaxImageModels[0])
 		}
 		return models, nil
 	}
 	minimax.testModel = func(channel model.ModelChannel, modelName string) (string, error) {
+		if isMiniMaxMetasoChannel(channel) {
+			models, err := minimax.models(channel)
+			if err != nil { return "", err }
+			for _, name := range models {
+				if name == modelName { return "秘塔连接及模型权限验证通过；此测试只读取模型列表，不会提交生成任务。", nil }
+			}
+			return "", safeMessageError{message: "秘塔模型列表中未找到该模型，请确认模型名称与账号权限"}
+		}
 		if IsMiniMaxOfficialImageChannel(channel, modelName) {
 			return "MiniMax 官方图片模型配置格式已通过，请在图片创作台验证实际生成。", nil
 		}

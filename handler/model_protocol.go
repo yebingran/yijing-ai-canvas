@@ -186,7 +186,7 @@ var builtinAIProtocols = []aiProtocolAdapter{
 			if service.IsMiniMaxChannel(channel) && service.IsMiniMaxTTSModelName(modelName) && path == "/audio/speech" {
 				return "/v1/t2a_v2", true
 			}
-			if !isMiniMaxH3Channel(channel, modelName) {
+			if !isMiniMaxVideoChannel(channel, modelName) {
 				return path, false
 			}
 			if path == "/videos" {
@@ -200,7 +200,15 @@ var builtinAIProtocols = []aiProtocolAdapter{
 			}
 			return path, true
 		},
-		prepare:      prepareMiniMaxTTSRequest,
+		prepare: func(input aiProtocolRequest) (aiProtocolRequest, bool, error) {
+			if input.mode == aiProtocolVideoRequest && service.IsMetasoHappyWanChannel(input.channel, input.modelName) {
+				var err error
+				input.body, err = service.NormalizeMetasoHappyWanBody(input.body)
+				input.contentType = "application/json"
+				return input, true, err
+			}
+			return prepareMiniMaxTTSRequest(input)
+		},
 		copyResponse: func(w http.ResponseWriter, response *http.Response, request *http.Request, channel model.ModelChannel, logContext aiLogContext, onFailure func()) bool {
 			if (logContext.Endpoint == "/images/generations" || logContext.Endpoint == "/images/edits") && service.IsMiniMaxMetasoImageChannel(channel, logContext.Model) {
 				copyMetasoImageResponse(w, response, request, channel, logContext, onFailure)
@@ -209,10 +217,13 @@ var builtinAIProtocols = []aiProtocolAdapter{
 			return copyMiniMaxTTSResponse(w, response, request, channel, logContext, onFailure)
 		},
 		videoResponse: func(payload []byte, request *http.Request, channel model.ModelChannel, modelName string, status bool) ([]byte, bool) {
-			if status && isMiniMaxH3Channel(channel, modelName) && strings.Contains(request.URL.Path, "/v2/query/video_generation/") {
+			if status && isMiniMaxVideoChannel(channel, modelName) && strings.Contains(request.URL.Path, "/v2/query/video_generation/") {
 				return transformMiniMaxVideoTaskResponse(payload)
 			}
 			return nil, false
+		},
+		videoError: func(payload []byte, channel model.ModelChannel, modelName string, _ bool) string {
+			return readMiniMaxVideoError(payload, channel, modelName)
 		},
 	},
 	{

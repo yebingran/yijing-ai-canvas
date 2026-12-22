@@ -6,7 +6,7 @@ import { Input, Slider, Switch } from "antd";
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import { useAutoDLWorkflow } from "@/hooks/use-autodl-workflow";
 import { getAutoDLCapabilities, isAutoDLConfig, normalizeAutoDLDuration } from "@/lib/autodl";
-import { isMiniMaxH3Config } from "@/lib/minimax-video";
+import { isMiniMaxH3Config, isMetasoHappyWanConfig } from "@/lib/minimax-video";
 import { boolConfig, isSeedanceFastOrMiniModel, isSeedanceVideoModel, normalizeSeedanceRatio, normalizeSeedanceResolution, seedancePixelLabel, seedanceRatioOptions, seedanceResolutionOptions } from "@/lib/seedance-video";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey, SEEDANCE_25_FLASH, supportsVideoAudioGeneration, videoDurationOptionsForModel } from "@/lib/video-model-capabilities";
@@ -71,10 +71,11 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
         return <SeedanceVideoSettingsPanel generationMode={generationMode} config={config} modelName={modelName} onConfigChange={onConfigChange} theme={theme} showTitle={showTitle} className={className} visualOnly={visualOnly} />;
     }
 
+    const metasoHappyWan = isMetasoHappyWanConfig(config, model);
     const cogVideoX3 = isCogVideoX3Model(model);
     const seconds = autodl ? config.videoSeconds ?? "" : config.videoSeconds || "6";
     const durationRule = getAutoDLCapabilities(workflow)?.duration;
-    const durationOptions = autodl && durationRule
+    const durationOptions = metasoHappyWan ? durationRange(2, 45) : autodl && durationRule
         ? durationRange(Math.ceil(durationRule.min ?? 1), Math.floor(durationRule.max ?? 15))
         : channelProtocolForConfig({ ...config, model, videoModel: model }) === "ucloud"
             ? durationRange(4, 30)
@@ -121,12 +122,12 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
                 {zoe ? generationMode : null}
                 <SettingGroup title="清晰度" color={theme.node.muted}>
                     <div className="grid grid-cols-3 gap-2.5">
-                        {(zoeDraft ? videoResolutionOptions.slice(0, 3) : resolutionButtonOptions).map((item) => (
+                        {(zoeDraft || metasoHappyWan ? videoResolutionOptions.slice(0, 3) : resolutionButtonOptions).map((item) => (
                             <OptionPill key={item.value} selected={resolution === item.value} disabled={zoeDraft && item.value !== "480"} theme={theme} onClick={() => updateResolution(item.value)}>
                                 {item.label}
                             </OptionPill>
                         ))}
-                        {!zoeDraft && <ResolutionInput value={resolution} theme={theme} onChange={updateResolution} />}
+                        {!zoeDraft && !metasoHappyWan && <ResolutionInput value={resolution} theme={theme} onChange={updateResolution} />}
                     </div>
                 </SettingGroup>
                 <SettingGroup title="尺寸" color={theme.node.muted}>

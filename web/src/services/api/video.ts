@@ -5,7 +5,7 @@ import { WorkflowRequestError } from "./workflow-generation";
 import { BrowserParameterTranslation, findParameterTranslation, normalizeTranslationAspectRatio, translationBody, translationHeaders, translationMediaAddress, type MatchedTranslation, type TranslationInput, type TranslationResult } from "./channel-parameter-translation";
 
 import { dataUrlToFile, readFileAsDataUrl } from "@/lib/image-utils";
-import { isMiniMaxH3Config, normalizeMiniMaxH3Duration, normalizeMiniMaxH3Ratio, normalizeMiniMaxH3Resolution } from "@/lib/minimax-video";
+import { isMiniMaxVideoConfig, isMetasoHappyWanConfig, miniMaxBaseUrl, normalizeMiniMaxH3Duration, normalizeMiniMaxH3Ratio, normalizeMiniMaxH3Resolution } from "@/lib/minimax-video";
 import { modelChannelAttributionHeaders } from "@/lib/model-channel";
 import { dataUrlToGeminiInlineData, geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, geminiOperationUrl, isGeminiConfig, isGeminiVideoModel } from "@/lib/gemini";
 import { isGeminiVeo31Model, normalizeGeminiVideoDuration, normalizeGeminiVideoRatio, normalizeGeminiVideoResolution } from "@/lib/gemini-video";
@@ -56,7 +56,7 @@ function aiVideoPollUrl(config: AiConfig, model: string, id: string) {
         const channel = localChannelForActiveModel(config);
         return geminiOperationUrl(channel?.baseUrl || config.baseUrl, id);
     }
-    if (!usesAccountProxy(config) && (isMiniMaxH3Config(config, model) || videoChannelProtocol(config, model) === "ucloud")) {
+    if (!usesAccountProxy(config) && (isMiniMaxVideoConfig(config, model) || videoChannelProtocol(config, model) === "ucloud")) {
         return miniMaxApiUrl(config, `${videoChannelProtocol(config, model) === "ucloud" ? "/minimax" : ""}/v2/query/video_generation/${encodeURIComponent(id)}`);
     }
     if (!usesAccountProxy(config) && isCogVideoX3Model(model)) {
@@ -75,7 +75,7 @@ function aiVideoPollUrl(config: AiConfig, model: string, id: string) {
 
 function miniMaxApiUrl(config: AiConfig, path: string) {
     const channel = localChannelForActiveModel(config);
-    return `${(channel?.baseUrl || config.baseUrl).trim().replace(/\/+$/, "")}${path}`;
+    return `${miniMaxBaseUrl(channel?.baseUrl || config.baseUrl)}${path}`;
 }
 
 function agnesBaseUrl(baseUrl: string) {
@@ -153,7 +153,7 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         const channel = localChannelForActiveModel(config);
         const createUrl = !accountProxy && isGeminiConfig(config, model)
             ? geminiActionUrl(channel?.baseUrl || config.baseUrl, model, "predictLongRunning")
-            : !accountProxy && (isMiniMaxH3Config(config, model) || videoChannelProtocol(config, model) === "ucloud")
+            : !accountProxy && (isMiniMaxVideoConfig(config, model) || videoChannelProtocol(config, model) === "ucloud")
                 ? miniMaxApiUrl(config, `${videoChannelProtocol(config, model) === "ucloud" ? "/minimax" : ""}/v2/video_generation`)
                 : aiApiUrl(config, !accountProxy && (isGrok2APIVideoConfig(config, model) || isCogVideoX3Model(model)) ? "/videos/generations" : "/videos");
         const requestBody = !accountProxy && isGeminiConfig(config, model) ? withoutVideoModel(body) : body;
@@ -490,7 +490,7 @@ async function createVideoRequestBody(config: AiConfig, model: string, prompt: s
     const size = normalizeVideoSize(config.size);
     if (isGeminiVideoModel(model) && isGeminiConfig(config, model)) return createGeminiVeoRequestBody(config, model, prompt, input);
     if (isGrok2APIVideoConfig(config, model)) return createGrok2APIVideoRequestBody(config, model, prompt, input);
-    if (isMiniMaxH3Config(config, model) || videoChannelProtocol(config, model) === "ucloud") return createMiniMaxH3VideoRequestBody(config, model, prompt, input);
+    if (isMiniMaxVideoConfig(config, model) || videoChannelProtocol(config, model) === "ucloud") return createMiniMaxH3VideoRequestBody(config, model, prompt, input);
     if (isCogVideoX3Model(model)) return createCogVideoX3RequestBody(config, model, prompt, input);
     if (isAgnesVideoV25Model(model)) return createAgnesVideoV25RequestBody(config, model, prompt, input);
     if (isAgnesVideoModel(model)) {
@@ -593,11 +593,24 @@ async function createArkSeedanceVideoRequestBody(config: AiConfig, model: string
 
 async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
     const ucloud = videoChannelProtocol(config, model) === "ucloud";
+    const happyWan = isMetasoHappyWanConfig(config, model);
     const hasFrames = Boolean(input.firstFrame || input.lastFrame);
     const hasReferences = Boolean(input.references.length || input.videoReferences.length || input.audioReferences.length);
-    if (hasFrames && hasReferences) throw new VideoRequestError("MiniMax-H3 首尾帧不能与参考图片、视频或音频同时使用");
-    if (!ucloud && input.audioReferences.length && !input.references.length && !input.videoReferences.length) {
+    if (hasFrames && hasReferences) throw new VideoRequestError(`${happyWan ? "秘塔 HappyWan" : "MiniMax-H3"} 首尾帧不能与参考图片、视频或音频同时使用`);
+    if (!ucloud && !happyWan && input.audioReferences.length && !input.references.length && !input.videoReferences.length) {
         throw new VideoRequestError("MiniMax-H3 参考音频需要同时提供参考图片或参考视频");
+    }
+
+    if (happyWan) {
+        const seconds = Number(config.videoSeconds || 5);
+        if (!Number.isInteger(seconds) || seconds < 2 || seconds > 45) throw new VideoRequestError("秘塔 HappyWan 时长须为 2–45 的整数秒，不支持自动时长");
+        if (!["480p", "720p", "1080p"].includes(normalizeVideoResolution(config.vquality))) throw new VideoRequestError("秘塔 HappyWan 仅支持 480p、720p、1080p");
+        if (!prompt.trim()) throw new VideoRequestError("秘塔 HappyWan 提示词不能为空");
+        if (input.references.length > 50 || input.videoReferences.length > 10 || input.audioReferences.length > 10) throw new VideoRequestError("秘塔 HappyWan 最多支持 50 张图片、10 段视频和 10 段音频");
+        if (input.videoReferences.some((item) => (item.bytes || 0) > 200 * 1024 * 1024)) throw new VideoRequestError("秘塔 HappyWan 单个参考视频不能超过 200 MiB");
+        for (const items of [input.videoReferences, input.audioReferences]) {
+            if (items.some((item) => item.durationMs && (item.durationMs < 2000 || item.durationMs > 45000)) || items.reduce((sum, item) => sum + (item.durationMs || 0), 0) > 45000) throw new VideoRequestError("秘塔 HappyWan 参考视频或音频须为 2–45 秒，每类总时长不超过 45 秒");
+        }
     }
 
     const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
@@ -624,9 +637,10 @@ async function createMiniMaxH3VideoRequestBody(config: AiConfig, model: string, 
     return {
         model,
         content,
-        resolution: ucloud && config.vquality.trim().toLowerCase() === "4k" ? "4K" : normalizeMiniMaxH3Resolution(config.vquality),
-        duration: ucloud ? ucloudDuration : normalizeMiniMaxH3Duration(config.videoSeconds),
-        ratio: hasFrames ? "adaptive" : !hasReferences && selectedRatio === "adaptive" ? "16:9" : selectedRatio,
+        resolution: happyWan ? normalizeVideoResolution(config.vquality) : ucloud && config.vquality.trim().toLowerCase() === "4k" ? "4K" : normalizeMiniMaxH3Resolution(config.vquality),
+        duration: happyWan ? Number(config.videoSeconds || 5) : ucloud ? ucloudDuration : normalizeMiniMaxH3Duration(config.videoSeconds),
+        ratio: happyWan ? selectedRatio : hasFrames ? "adaptive" : !hasReferences && selectedRatio === "adaptive" ? "16:9" : selectedRatio,
+        ...(happyWan ? { aigc_watermark: boolConfig(config.videoWatermark, false), model_parameters: { generate_audio: boolConfig(config.videoGenerateAudio, true), output_format: "mp4" } } : {}),
     };
 }
 
@@ -895,17 +909,17 @@ function unwrapVideoResponseForConfig(config: AiConfig, model: string, payload: 
     const data = (payload as ApiVideoEnvelope).data;
     if ((payload as VideoResponse).parameter_translation || data && !Array.isArray(data) && data.parameter_translation) return unwrapVideoResponse(payload);
     if (isGeminiVideoModel(model) && isGeminiConfig(config, model)) return normalizeGeminiVideoResponse(payload);
-    if (isMiniMaxH3Config(config, model) || videoChannelProtocol(config, model) === "ucloud") {
+    if (isMiniMaxVideoConfig(config, model) || videoChannelProtocol(config, model) === "ucloud") {
         const ucloud = videoChannelProtocol(config, model) === "ucloud";
         const root = payload as unknown as Record<string, unknown>;
         const task = root.task && typeof root.task === "object" ? root.task as Record<string, unknown> : null;
         if (task) {
             const content = task.content && typeof task.content === "object" ? task.content as Record<string, unknown> : {};
-            const failed = ucloud && ["failed", "cancelled", "blocked"].includes(firstString(task.status));
+            const failed = (ucloud || isMetasoHappyWanConfig(config, model)) && ["failed", "cancelled", "blocked"].includes(firstString(task.status));
             return normalizeVideoResponse({
                 ...task,
                 task_id: firstString(task.id),
-                ...(failed ? { status: "failed", error: task.error || { message: firstString(task.error_message) || "UCloud 视频任务失败" } } : {}),
+                ...(failed ? { status: "failed", error: task.error || { message: firstString(task.error_message) || (ucloud ? "UCloud 视频任务失败" : "秘塔视频任务失败或已取消") } } : {}),
                 video_url: firstString(content.url, task.video_url),
                 seconds: task.duration == null ? undefined : String(task.duration),
                 size: firstString(task.resolution, task.size),
@@ -1140,6 +1154,8 @@ function isFailedVideoStatus(status?: string) {
 
 function videoPayloadErrorMessage(value: unknown): string {
     const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+    const base = record.base_resp as { status_code?: number; status_msg?: string } | undefined;
+    if (base?.status_code) return base.status_msg || "秘塔 / MiniMax 视频请求失败";
     if (typeof record.code === "number" && record.code !== 0) return firstString(record.msg, record.message, nestedMessage(record.error)) || "视频下载失败";
     if (typeof record.code === "string" && /fail|error/i.test(record.code)) return firstString(nestedMessage(record.error), record.msg, record.message, record.code);
     return firstString(nestedMessage(record.error));

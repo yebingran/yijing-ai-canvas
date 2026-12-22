@@ -19,7 +19,7 @@ import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { VideoSettingsPanel, normalizeVideoResolutionValue, normalizeVideoSizeValue, videoResolutionOptions, videoSizeForResolution, videoSizeOptions } from "@/components/video-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { isMiniMaxH3Config } from "@/lib/minimax-video";
+import { isMiniMaxH3Config, isMetasoHappyWanConfig } from "@/lib/minimax-video";
 import { createZip } from "@/lib/zip";
 import { ARK_SEEDANCE_REFERENCE_LIMITS, boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
 import { COGVIDEOX3_DURATIONS, isAgnesVideoV25Model, isCogVideoX3Model, modelKey, SEEDANCE_25_FLASH, normalizeCogVideoX3Duration, supportsVideoAudioGeneration, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
@@ -175,7 +175,7 @@ export default function VideoPage() {
     const workflowSubmissionRef = useRef(0);
 
     const model = effectiveConfig.videoModel || effectiveConfig.model;
-    const happyWan = !videoConfig.videoWorkflowRef && (modelKey(model) === "happywan" || modelKey(model) === "happywan-prime") && videoChannelProtocol(videoConfig, model) === "apimart";
+    const happyWan = !videoConfig.videoWorkflowRef && (((modelKey(model) === "happywan" || modelKey(model) === "happywan-prime") && videoChannelProtocol(videoConfig, model) === "apimart") || isMetasoHappyWanConfig(videoConfig, model));
     const magi2 = !videoConfig.videoWorkflowRef && modelKey(model) === "magi-2" && videoChannelProtocol(videoConfig, model) === "apimart";
     const referenceLimits = happyWan ? HAPPYWAN_REFERENCE_LIMITS : magi2 ? MAGI2_REFERENCE_LIMITS : !videoConfig.videoWorkflowRef && modelKey(model) === "apimart-zoe" && channelProtocolForConfig({ ...videoConfig, model, videoModel: model }) === "apimart" ? ZOE_REFERENCE_LIMITS
         : !videoConfig.videoWorkflowRef && channelProtocolForConfig({ ...videoConfig, model, videoModel: model }) === "ark" && (modelKey(model).includes("seedance-2-5") || modelKey(model).includes("seedance2-5")) ? ARK_SEEDANCE_REFERENCE_LIMITS : SEEDANCE_REFERENCE_LIMITS;
@@ -518,7 +518,7 @@ export default function VideoPage() {
                 return null;
             }
         }
-        const happyWan = (modelKey(modelValue) === "happywan" || modelKey(modelValue) === "happywan-prime") && videoChannelProtocol(configValue, modelValue) === "apimart";
+        const happyWan = (((modelKey(modelValue) === "happywan" || modelKey(modelValue) === "happywan-prime") && videoChannelProtocol(configValue, modelValue) === "apimart") || isMetasoHappyWanConfig(configValue, modelValue));
         const magi2 = modelKey(modelValue) === "magi-2" && videoChannelProtocol(configValue, modelValue) === "apimart";
         if (!happyWan && !magi2 && !(modelKey(modelValue) === "apimart-zoe" && channelProtocolForConfig({ ...configValue, model: modelValue, videoModel: modelValue }) === "apimart") && !kling && !SEEDANCE_25_FLASH.test(modelKey(modelValue)) && !isAutoDLConfig(configValue, modelValue) && !isMiniMaxH3Config(configValue, modelValue) && videoChannelProtocol(configValue, modelValue) !== "ucloud" && !isAgnesVideoV25Model(modelValue)) {
             const limits = channelProtocolForConfig({ ...configValue, model: modelValue, videoModel: modelValue }) === "ark" && (modelKey(modelValue).includes("seedance-2-5") || modelKey(modelValue).includes("seedance2-5")) ? ARK_SEEDANCE_REFERENCE_LIMITS : SEEDANCE_REFERENCE_LIMITS;
@@ -1442,7 +1442,7 @@ function WorkbenchPanel({
     const rawTranslationFields = useTranslationModelFields(config, model, "video");
     const translationFields = config.videoWorkflowRef ? [] : rawTranslationFields;
     const frameReferencesEnabled = Boolean(config.videoWorkflowRef) || supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model })) || translationFields.includes("firstFrame") || translationFields.includes("lastFrame");
-    const happyWan = !config.videoWorkflowRef && (modelKey(model) === "happywan" || modelKey(model) === "happywan-prime") && videoChannelProtocol(config, model) === "apimart";
+    const happyWan = !config.videoWorkflowRef && (((modelKey(model) === "happywan" || modelKey(model) === "happywan-prime") && videoChannelProtocol(config, model) === "apimart") || isMetasoHappyWanConfig(config, model));
     const magi2 = !config.videoWorkflowRef && modelKey(model) === "magi-2" && videoChannelProtocol(config, model) === "apimart";
     const referenceLimits = happyWan ? HAPPYWAN_REFERENCE_LIMITS : magi2 ? MAGI2_REFERENCE_LIMITS : !config.videoWorkflowRef && ((modelKey(model) === "apimart-zoe" && channelProtocolForConfig({ ...config, model, videoModel: model }) === "apimart")
         || (channelProtocolForConfig({ ...config, model, videoModel: model }) === "ark" && (modelKey(model).includes("seedance-2-5") || modelKey(model).includes("seedance2-5")))) ? ARK_SEEDANCE_REFERENCE_LIMITS : SEEDANCE_REFERENCE_LIMITS;

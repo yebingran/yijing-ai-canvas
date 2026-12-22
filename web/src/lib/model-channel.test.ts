@@ -29,7 +29,7 @@ test("built-in protocols retain all existing default URLs and API Key links", ()
         comemoe: "https://www.comemoe.com/v1",
         gemini: "https://generativelanguage.googleapis.com",
         grok2api: "",
-        minimax: "https://metaso.cn/api/minimax",
+        minimax: "https://metaso.cn",
         ucloud: "https://cp.compshare.cn",
         apimart: "https://api.apimart.ai",
         "88api": "https://88api.net",

@@ -72,6 +72,7 @@ export function supportsVideoFrameReferences(modelName: string, protocol = "") {
         (model.includes("seedance-1-0") || model.includes("seedance1-0")) ||
         model === "happyhorse-1-1" ||
         (protocol === "tokendance" && model === "happyhorse-1-1-i2v") ||
+        (protocol === "minimax" && model === "happywan") ||
         (protocol === "apimart" && (isWan3VideoModel(model) || model === "happywan" || model === "happywan-prime" || model === "magi-2" || model === "apimart-zoe" || model === "gemini-omni-1-2-flash-ext")) ||
         (protocol === "tokendance" && [
             "happyhorse-1-0-i2v", "minimax-h3-max",

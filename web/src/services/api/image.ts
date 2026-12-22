@@ -1,11 +1,11 @@
 import axios from "axios";
 import { executeParameterTranslation, findParameterTranslation, normalizeTranslationAspectRatio, translationBody, translationHeaders, translationMediaURLs, type TranslationInput } from "./channel-parameter-translation";
 
-import { isMiniMaxChannel, miniMaxModels } from "@/lib/minimax-video";
+import { isMiniMaxChannel, isMetasoBaseUrl, miniMaxBaseUrl, miniMaxModels } from "@/lib/minimax-video";
 import { dataUrlToFile, detectedImageMime, imageMime } from "@/lib/image-utils";
 import { aspectOptions } from "@/components/image-settings-panel";
 import { isMimoChannel, mimoModels } from "@/lib/mimo-tts";
-import { isMiniMaxOfficialBaseUrl, miniMaxImageModels, modelChannelAttributionHeaders, modelChannelDefaultBaseUrls } from "@/lib/model-channel";
+import { isMiniMaxOfficialBaseUrl, miniMaxImageModels, modelChannelAttributionHeaders } from "@/lib/model-channel";
 import { dataUrlToGeminiInlineData, geminiActionUrl, geminiDirectHeaders, geminiErrorMessage, isGeminiConfig, normalizeGeminiBaseUrl } from "@/lib/gemini";
 import { autoSyncImage, imageToDataUrl, isLocalNetworkHost, resolveImageUrl, type UploadedImage } from "@/services/image-storage";
 import { buildApiUrl, channelIdForActiveModel, channelProtocolForConfig, directAIProviderForConfig, localChannelForActiveModel, type AiConfig } from "@/stores/use-config-store";
@@ -680,10 +680,6 @@ function withSystemMessage(config: AiConfig, messages: ChatCompletionMessage[]) 
     return systemPrompt ? [{ role: "system" as const, content: systemPrompt }, ...messages] : messages;
 }
 
-function isMiniMaxMetasoBaseUrl(baseUrl = "") {
-    return baseUrl.trim().replace(/\/+$/, "") === modelChannelDefaultBaseUrls.minimax;
-}
-
 function miniMaxImageProvider(config: AiConfig) {
     if (!miniMaxImageModels.includes(config.model)) return;
     const channelId = channelIdForActiveModel(config);
@@ -692,7 +688,7 @@ function miniMaxImageProvider(config: AiConfig) {
         : localChannelForActiveModel(config);
     if (channel?.protocol !== "minimax") return;
     if (isMiniMaxOfficialBaseUrl(channel.baseUrl)) return "official";
-    if (config.model === miniMaxImageModels[0] && isMiniMaxMetasoBaseUrl(channel.baseUrl) && (!usesAccountProxy(config) || channel.id === channelId)) return "metaso";
+    if (config.model === miniMaxImageModels[0] && isMetasoBaseUrl(channel.baseUrl) && (!usesAccountProxy(config) || channel.id === channelId)) return "metaso";
 }
 
 async function createMiniMaxImageBody(config: AiConfig, prompt: string, references: ReferenceImage[], params: ImageRequestParams, metaso: boolean) {
@@ -1386,9 +1382,8 @@ export async function fetchImageModels(config: AiConfig) {
     if (channel?.protocol === "ucloud") return ["MiniMax-H3", "minimax-h3-lite", "Qwen-Image-2.1", "MiniMax-H3-Image", "indextts2.5", "indextts2"];
     if (channel?.protocol === "gemini") return fetchGeminiModels(channel.baseUrl, channel.apiKey);
     if (channel?.protocol === "autodl") return (await fetchAutoDLWorkflows(channel.baseUrl)).map((workflow) => workflow.uuid);
-    if (isMiniMaxChannel(channel)) {
+    if (isMiniMaxChannel(channel) && !isMetasoBaseUrl(channel?.baseUrl)) {
         if (isMiniMaxOfficialBaseUrl(channel?.baseUrl)) return [...miniMaxModels, ...miniMaxImageModels];
-        if (isMiniMaxMetasoBaseUrl(channel?.baseUrl)) return [...miniMaxModels, miniMaxImageModels[0]];
         return [...miniMaxModels];
     }
     if (isMimoChannel(channel || { baseUrl: config.baseUrl })) return [...mimoModels];
@@ -1411,10 +1406,11 @@ export async function fetchImageModels(config: AiConfig) {
         "doubao-seedance-2.0-mini",
         "doubao-seedance-1.5-pro",
     ];
+    const metaso = isMiniMaxChannel(channel) && isMetasoBaseUrl(channel?.baseUrl);
     try {
-        const response = await axios.get<{ data?: Array<{ id?: string }>; error?: { message?: string } }>(buildApiUrl(config.baseUrl, "/models"), {
+        const response = await axios.get<{ data?: Array<{ id?: string }>; error?: { message?: string } }>(buildApiUrl(metaso ? `${miniMaxBaseUrl(channel!.baseUrl)}/v1` : config.baseUrl, "/models"), {
             headers: {
-                Authorization: `Bearer ${config.apiKey}`,
+                Authorization: `Bearer ${metaso ? channel!.apiKey : config.apiKey}`,
                 ...modelChannelAttributionHeaders(channel?.protocol || ""),
             },
             timeout: IMAGE_REQUEST_TIMEOUT_SECONDS * 1000,
