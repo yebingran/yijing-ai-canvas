@@ -146,7 +146,6 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         await createOptions.onRequest?.(JSON.stringify(summarizeVideoRequestBody(body)));
     }
     const startedAt = Date.now();
-    const createOptions = normalizeVideoTaskCreateOptions(options);
     try {
         const accountProxy = usesAccountProxy(config);
         const headers = { ...aiHeaders(config), ...(accountProxy && createOptions.clientTaskId ? { "X-Client-Video-Task-ID": createOptions.clientTaskId } : {}), ...(accountProxy && createOptions.source ? { "X-Video-Task-Source": createOptions.source } : {}), ...(accountProxy && createOptions.sourceId ? { "X-Video-Task-Source-ID": createOptions.sourceId } : {}) };

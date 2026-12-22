@@ -78,7 +78,7 @@ func normalizeComemoeVideoBody(body []byte, contentType string, modelName string
 		for key, values := range form.Value {
 			items := make([]any, 0, len(values))
 			for _, value := range values {
-				items = append(items, parseKIEFormValue(value))
+				items = append(items, parseAIFormValue(value))
 			}
 			if len(items) == 1 {
 				payload[key] = items[0]

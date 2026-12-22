@@ -122,12 +122,12 @@ func readAPIMartPayload(body []byte, contentType string, channel model.ModelChan
 			continue
 		}
 		if len(values) == 1 {
-			payload[key] = parseAPIMartFormValue(values[0])
+			payload[key] = parseAIFormValue(values[0])
 			continue
 		}
 		items := make([]any, 0, len(values))
 		for _, value := range values {
-			items = append(items, parseAPIMartFormValue(value))
+			items = append(items, parseAIFormValue(value))
 		}
 		payload[key] = items
 	}
@@ -137,7 +137,7 @@ func readAPIMartPayload(body []byte, contentType string, channel model.ModelChan
 	return payload, nil
 }
 
-func parseAPIMartFormValue(value string) any {
+func parseAIFormValue(value string) any {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
@@ -208,7 +208,7 @@ func mergeAPIMartFormFiles(payload map[string]any, form *multipart.Form, body []
 					merged = append(merged, values[fileIndex])
 					fileIndex++
 				} else {
-					merged = append(merged, parseAPIMartFormValue(form.Value[key][valueIndex]))
+					merged = append(merged, parseAIFormValue(form.Value[key][valueIndex]))
 					valueIndex++
 				}
 			}
