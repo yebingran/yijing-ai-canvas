@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/tigerowo/infinite-canvas/model"
@@ -29,7 +30,7 @@ func TestStorageLibraryLifecycle(t *testing.T) {
 		{ID: "document", ProviderID: "system-oss", ObjectKey: "doc.pdf", MimeType: "application/pdf"},
 		{ID: "deleted", ProviderID: "system-oss", ObjectKey: "deleted.png", MimeType: "image/png", DeletedAt: now()},
 	} {
-		if _, err := repository.SaveStorageObject(object); err != nil {
+		if _, err := repository.SaveStorageObject(object, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -95,5 +96,23 @@ func TestStorageLibraryLifecycle(t *testing.T) {
 	}
 	if published, err := repository.StorageObjectPublished("picture"); err != nil || published {
 		t.Fatalf("removing a public asset must release storage protection: %v, %v", published, err)
+	}
+
+	const managedID = "11111111-1111-4111-8111-111111111111"
+	gcAt := int64(0)
+	object := model.StorageObject{ID: managedID, GCAt: &gcAt, ProviderID: "system-oss", ObjectKey: "managed.png", MimeType: "image/png"}
+	if _, err := repository.SaveStorageObject(object, ""); err != nil { t.Fatal(err) }
+	managed, err := PublishStorageObject(managedID)
+	if err != nil { t.Fatal(err) }
+	db, err := repository.DB()
+	if err != nil { t.Fatal(err) }
+	batch, _, err := repository.ClaimStorageDeletes(db, time.Now(), managedID, 1, nil)
+	if err != nil || len(batch) != 0 {
+		t.Fatalf("public assets must be excluded from managed cleanup: %#v, %v", batch, err)
+	}
+	if err := DeleteAsset(managed.ID); err != nil { t.Fatal(err) }
+	batch, _, err = repository.ClaimStorageDeletes(db, time.Now(), managedID, 1, nil)
+	if err != nil || len(batch) != 1 || batch[0].ID != managedID {
+		t.Fatalf("removing the last reference must allow cleanup: %#v, %v", batch, err)
 	}
 }

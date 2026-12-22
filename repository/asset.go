@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"encoding/json"
 
 	"github.com/tigerowo/infinite-canvas/model"
 	"gorm.io/gorm"
@@ -58,29 +59,35 @@ func ListAssetFilters(q model.Query) ([]string, []string, error) {
 
 // SaveAsset 保存素材，并在更新时保留原创建时间。
 func SaveAsset(item model.Asset) (model.Asset, error) {
-	db, err := DB()
-	if err != nil {
-		return item, err
-	}
-	if saved, ok, err := findAsset(db, item.ID); err != nil {
-		return item, err
-	} else if ok {
-		item.CreatedAt = saved.CreatedAt
-		item.StorageObjectID = saved.StorageObjectID
-	}
-	return item, db.Save(&item).Error
+	err := mediaTx("", func(tx *gorm.DB, refs map[string]string) error {
+		if saved, ok, err := findAsset(tx, item.ID); err != nil {
+			return err
+		} else if ok {
+			item.CreatedAt = saved.CreatedAt
+			item.StorageObjectID = saved.StorageObjectID
+		}
+		if err := tx.Save(&item).Error; err != nil { return err }
+		return assetMediaRefs(item, refs)
+	})
+	return item, err
 }
 
 // PublishStorageAsset 使用固定 ID 避免重复发布覆盖管理员已编辑的素材。
 func PublishStorageAsset(item model.Asset) (model.Asset, error) {
-	db, err := DB()
-	if err != nil {
-		return item, err
-	}
-	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&item).Error; err != nil {
-		return item, err
-	}
-	return item, db.First(&item, "id = ?", item.ID).Error
+	err := mediaTx("", func(tx *gorm.DB, refs map[string]string) error {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&item).Error; err != nil { return err }
+		if err := tx.First(&item, "id = ?", item.ID).Error; err != nil { return err }
+		return assetMediaRefs(item, refs)
+	})
+	return item, err
+}
+
+func assetMediaRefs(item model.Asset, refs map[string]string) error {
+	media := map[string]string{"url": item.URL, "coverUrl": item.CoverURL}
+	if item.StorageObjectID != "" { media["storageKey"] = "server:" + item.StorageObjectID }
+	raw, err := json.Marshal(media)
+	refs["library:"+item.ID] = string(raw)
+	return err
 }
 
 func StorageObjectPublished(id string) (bool, error) {
@@ -95,11 +102,11 @@ func StorageObjectPublished(id string) (bool, error) {
 
 // DeleteAsset 删除指定素材。
 func DeleteAsset(id string) error {
-	db, err := DB()
-	if err != nil {
-		return err
-	}
-	return db.Delete(&model.Asset{}, "id = ?", id).Error
+	return mediaTx("", func(tx *gorm.DB, refs map[string]string) error {
+		if err := tx.Delete(&model.Asset{}, "id = ?", id).Error; err != nil { return err }
+		refs["library:"+id] = ""
+		return nil
+	})
 }
 
 // applyAssetFilters 应用素材列表的搜索条件。

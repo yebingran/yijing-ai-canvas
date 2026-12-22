@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -274,28 +276,28 @@ func runCanvasImageTask(task model.CanvasImageTask, user model.AuthUser, body []
 		saveFailedCanvasImageTask(task, err.Error(), err.Error())
 		return
 	}
+	responseDetail := fmt.Sprintf("响应大小：%d bytes；Content-Type：%s", len(payload), responseContentType)
 	if status >= http.StatusBadRequest {
 		message := readUpstreamAIErrorMessage(payload, status)
-		saveFailedCanvasImageTask(task, message, string(payload))
+		saveFailedCanvasImageTask(task, message, responseDetail)
 		return
 	}
 	if message := readWrappedTaskError(payload); message != "" {
-		saveFailedCanvasImageTask(task, message, string(payload))
+		saveFailedCanvasImageTask(task, message, responseDetail)
 		return
 	}
 	translationInput, _ := service.ReadParameterTranslationInput(body)
-	collectAll := translationInput != nil || allAIProtocolImageResults(task.Model)
+	collectAll := translationInput != nil
 	imageURLs, mimeType, bytes, err := imageURLsFromAIResponse(payload, responseContentType, collectAll, task.Endpoint == "/chat/completions")
 	if err != nil {
-		saveFailedCanvasImageTask(task, err.Error(), string(payload))
+		saveFailedCanvasImageTask(task, err.Error(), responseDetail)
 		return
 	}
 	task.Status = "completed"
 	task.Progress = 100
 	task.CompletedAt = taskTime()
-	task.ResponseBody = string(payload)
 	task.ImageURL = imageURLs[0]
-	if collectAll {
+	if len(imageURLs) > 1 {
 		task.ImageURLs = imageURLs
 	}
 	task.StorageKey = ""
@@ -352,7 +354,7 @@ func runCanvasAudioTask(task model.CanvasAudioTask, user model.AuthUser, body []
 			AudioURL string `json:"audio_url"`
 			MimeType string `json:"mime_type"`
 		}
-		if json.Unmarshal(payload, &result) == nil && result.AudioURL != "" && (result.Provider == "parameter-translation" || (service.AutoDLModelKind(task.Model) == "audio" && result.Provider == service.ModelChannelProtocolAutoDL)) {
+		if json.Unmarshal(payload, &result) == nil && result.AudioURL != "" && (result.Provider == "parameter-translation" || result.Provider == service.ModelChannelProtocolUCloud || (service.AutoDLModelKind(task.Model) == "audio" && result.Provider == service.ModelChannelProtocolAutoDL)) {
 			task.Status, task.Progress, task.CompletedAt = "completed", 100, taskTime()
 			task.AudioURL, task.MimeType, task.ResponseBody = result.AudioURL, result.MimeType, string(payload)
 			task.Error, task.ErrorDetail = "", ""
@@ -397,8 +399,7 @@ func executeCanvasAIRequest(ctx context.Context, user model.AuthUser, endpoint s
 	proxyAIRequest(recorder, request, endpoint)
 	response := recorder.Result()
 	defer response.Body.Close()
-	payload, _ := io.ReadAll(io.LimitReader(response.Body, 32*1024*1024))
-	return payload, response.StatusCode, response.Header.Get("Content-Type"), nil
+	return recorder.Body.Bytes(), response.StatusCode, response.Header.Get("Content-Type"), nil
 }
 
 func saveFailedCanvasImageTask(task model.CanvasImageTask, message string, detail string) {
@@ -720,6 +721,9 @@ func collectImageCandidates(value any, depth int, includeChatImages bool) []stri
 		}
 		return result
 	case map[string]any:
+		if thought, _ := typed["thought"].(bool); thought {
+			return nil
+		}
 		keys := []string{"url", "uri", "fileUri", "file_uri", "b64_json", "partial_image_b64", "image_url", "imageUrl", "image", "image_data", "base64", "inlineData", "inline_data", "fileData", "file_data", "parts", "content", "candidates", "result", "response", "data", "output"}
 		if includeChatImages {
 			keys = append(keys, "choices", "message", "images")
@@ -748,8 +752,8 @@ func imageCandidateBytes(value string) ([]byte, string, error) {
 			return nil, "", err
 		}
 		mimeType := response.Header.Get("Content-Type")
-		if mimeType == "" {
-			mimeType = http.DetectContentType(data)
+		if !strings.HasPrefix(mimeType, "image/") {
+			mimeType = generatedImageMIME(data)
 		}
 		return data, strings.Split(mimeType, ";")[0], nil
 	}
@@ -766,7 +770,20 @@ func imageCandidateBytes(value string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return data, http.DetectContentType(data), nil
+	return data, generatedImageMIME(data), nil
+}
+
+func generatedImageMIME(data []byte) string {
+	mimeType := http.DetectContentType(data)
+	if strings.HasPrefix(mimeType, "text/") {
+		var root struct {
+			XMLName xml.Name `xml:"http://www.w3.org/2000/svg svg"`
+		}
+		if xml.Unmarshal(data, &root) == nil {
+			return "image/svg+xml"
+		}
+	}
+	return mimeType
 }
 
 func imageSize(data []byte) (int, int) {

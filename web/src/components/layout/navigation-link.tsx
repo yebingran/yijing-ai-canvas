@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-export function NavigationLink({ href, icon, children, className, onNavigate }: { href: string; icon?: LucideIcon; children: ReactNode; className?: string; onNavigate?: () => void }) {
+export function NavigationLink({ href, icon, children, className, title, onNavigate }: { href: string; icon?: LucideIcon; children: ReactNode; className?: string; title?: string; onNavigate?: () => void }) {
     const pathname = usePathname();
     const linkRef = useRef<HTMLAnchorElement>(null);
     const [prefetch, setPrefetch] = useState<boolean | null>(null);
@@ -15,6 +15,7 @@ export function NavigationLink({ href, icon, children, className, onNavigate }: 
         ref={linkRef}
         href={href}
         className={className}
+        title={title}
         aria-current={pathname === href ? "page" : undefined}
         prefetch={prefetch}
         onMouseEnter={() => setPrefetch(true)}

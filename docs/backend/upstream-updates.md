@@ -14,9 +14,14 @@ description: 私有定制仓库的分支与上游维护方式
 - `codex/announcement-settings`、`codex/newapi-image-support`：保留迁移前的定制分支。
 - `codex/pre-private-migration`：迁移前的完整定制版本。
 - `codex/source-main`：迁移前公开仓库的主分支。
-- `codex/upstream-migration`：本次合入的官方提交，保留官方历史。
+- `codex/upstream-migration`：首次迁移的官方历史。
+- `codex/sync-upstream-v086`：v0.8.6 官方同步分支。
 
-本次官方基线为 `ccda172efba25cbee990a785bba715b90cc42b95`；迁移前定制基线为 `c10b7e902c14fa14b5994bf6d01e4a8b9da83d7e`。
+当前官方基线为 `42866f1829078049723987090cec515f143edd53`。v0.8.6 从翼镜 v0.8.5（`f14d30a`）合入官方自 `ccda172` 之后的 35 个提交，保留双方提交历史。
+
+新增可折叠侧边栏、后台设置分组、视频与音频可视化裁剪、画布辅助线与 ZIP 导出、视频分析、提示词来源设置、UCloud / MiniMax 扩展及云端引用清理。KIE 支持跟随官方移除。公共素材以 `library:<id>` 参与引用保护；新侧边栏继续使用翼镜导航等待反馈，后台「公告与轮播」保留两组独立表格。
+
+首次迁移的官方基线为 `ccda172`，迁移前定制基线为 `c10b7e9`。
 
 ## 后续更新
 
@@ -30,7 +35,9 @@ git remote add upstream https://github.com/tigerowo/infinite-canvas.git
 
 ```bash
 git fetch origin
-git fetch upstream main --tags
+git fetch upstream main
+# 官方版本标签使用独立命名空间，避免覆盖翼镜同名版本
+git fetch upstream 'refs/tags/*:refs/tags/upstream/*'
 git switch main
 git pull --ff-only origin main
 git switch -c codex/merge-upstream

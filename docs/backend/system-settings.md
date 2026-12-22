@@ -5,22 +5,25 @@ description: settings 表中 public 和 private 配置结构说明
 
 # 系统配置数据结构
 
-系统配置保存在 `settings` 表中，目前只使用两行：
+系统配置保存在 `settings` 表中，目前使用以下 key：
 
 | key | 说明 |
 | --- | --- |
 | `public` | 公开配置，前端可以读取 |
 | `private` | 私有配置，只给后端和管理员使用 |
+| `prompt-sources` | 提示词源配置，保存内置源停用列表（`disabledBuiltIn`）与自定义提示词源（`customSources`） |
 
 ## public.value
 
 ```json
 {
   "modelChannel": {
-    "availableModels": ["gpt-5.5", "gpt-image-2"],
+    "availableModels": ["gpt-5.5", "gpt-image-2", "seedance-2.0"],
     "modelCosts": [
       { "model": "gpt-5.5", "credits": 1 },
-      { "model": "gpt-image-2", "credits": 10 }
+      { "model": "gpt-image-2", "credits": 10 },
+      { "model": "seedance-2.0", "credits": 0.66 },
+      { "model": "seedance-2.0", "resolution": "720", "credits": 3 }
     ],
     "defaultModel": "gpt-image-2",
     "defaultImageModel": "gpt-image-2",
@@ -58,14 +61,14 @@ description: settings 表中 public 和 private 配置结构说明
 
 `announcement.enabled` 控制公告栏显示；`announcement.items` 按数组顺序轮播，清空数组也会隐藏公告栏。每条公告的 `enabled` 可单独停用，`text` 是纯文本，`linkUrl` 和 `linkText` 可选；链接仅接受 HTTP 或 HTTPS。后台修改公告时自动更新 `revision`，让已关闭旧公告的浏览器重新显示新配置。未配置或清空时保持空列表，不再补回旧公告。
 
-`homeBanners.enabled` 控制首页大图轮播显示；`items` 按数组顺序显示，清空数组也会隐藏。每张图的 `enabled` 可单独停用，`imageUrl` 必填，`videoUrl` 或 `linkUrl` 可选，点击时优先播放视频。链接仅接受 HTTP 或 HTTPS。未配置或清空时保持空列表，不再补回旧广告。两组配置均在后台「系统设置 → 公开配置 → 可视化编辑」中维护。
+`homeBanners.enabled` 控制首页大图轮播显示；`items` 按数组顺序显示，清空数组也会隐藏。每张图的 `enabled` 可单独停用，`imageUrl` 必填，`videoUrl` 或 `linkUrl` 可选，点击时优先播放视频。链接仅接受 HTTP 或 HTTPS。未配置或清空时保持空列表，不再补回旧广告。两组配置均在后台「系统设置 → 公告与轮播」中维护。
 
 `modelChannel` 字段：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `availableModels` | string[] | 系统可用模型；保存设置时会自动合并所有已启用私有渠道的模型 |
-| `modelCosts` | object[] | 模型算力点配置，图片按张、视频按秒、文本和音频按次预扣，上游失败时返还；视频智能时长 `-1` 按 15 秒计算，未配置默认不扣除 |
+| `modelCosts` | object[] | 模型算力点配置，视频模型可按分辨率设置每秒单价；图片按张、文本和音频按次预扣，上游失败时返还；视频智能时长 `-1` 按 15 秒计算，未配置默认不扣除 |
 | `defaultModel` | string | 默认模型，从 `availableModels` 中选择；为空或失效时优先选择文本模型 |
 | `defaultImageModel` | string | 默认图片模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedream`、`image`、`gpt-image` 模型 |
 | `defaultVideoModel` | string | 默认视频模型，从 `availableModels` 中选择；为空或失效时优先选择 `seedance`、`video` 模型 |
@@ -78,6 +81,7 @@ description: settings 表中 public 和 private 配置结构说明
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `model` | string | 模型名称 |
+| `resolution` | string | 可选，视频分辨率；同一模型可配置多条分辨率覆盖单价，未匹配时使用该模型未设置分辨率的默认单价 |
 | `credits` | number | 图片每张、视频每秒、文本和音频每次调用预扣的算力点，最多保留两位小数 |
 
 用户侧请求模式：
@@ -126,7 +130,7 @@ description: settings 表中 public 和 private 配置结构说明
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `protocol` | string | 协议，支持 OpenAI、New API（OpenAI 兼容）、算力萌视频、Gemini、Grok2API、MiniMax、APIMart、KIE、MiMo |
+| `protocol` | string | 协议，支持 OpenAI、New API（OpenAI 兼容）、算力萌视频、Gemini、Grok2API、MiniMax、APIMart、MiMo、UCloud |
 | `name` | string | 渠道名称 |
 | `baseUrl` | string | 渠道接口地址 |
 | `apiKey` | string | 渠道密钥 |

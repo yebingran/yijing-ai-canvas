@@ -90,7 +90,7 @@ func proxyAIVideoTaskRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	credits := 0.0
 	if userChannelID == "" {
-		credits, err = service.ModelCost(modelName)
+		credits, err = service.ModelCost(modelName, readAIRequestResolution(body, contentType))
 		if err != nil {
 			log.Printf("AI video read model cost failed: model=%s err=%v", modelName, err)
 			Fail(w, "AI 接口请求失败")
@@ -365,6 +365,12 @@ func pollVideoTaskFromUpstream(ctx context.Context, task model.VideoTask) (servi
 	payload, status, err := doAIRequest(request, channel)
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
+	}
+	if service.IsUCloudChannel(channel) {
+		var result map[string]any
+		if status >= http.StatusBadRequest || json.Unmarshal(payload, &result) != nil || readStringPath(result, "task.status") == "" {
+			return service.VideoTaskPollUpdate{}, errors.New(firstNonEmpty(service.UCloudError(payload), readUpstreamAIErrorMessage(payload, status)))
+		}
 	}
 	if status >= http.StatusBadRequest {
 		message := readUpstreamAIErrorMessage(payload, status)

@@ -100,12 +100,35 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 		}
 		provider = &parsed
 	}
-	object, err := service.UploadStorageObjectWithProvider(r.Context(), header.Filename, contentType, data, provider)
+	object, err := service.UploadStorageObjectWithProvider(r.Context(), header.Filename, contentType, data, provider, r.FormValue("studio"))
 	if err != nil {
 		FailError(w, err)
 		return
 	}
 	OK(w, object)
+}
+
+func SaveStudioInputs(w http.ResponseWriter, r *http.Request) {
+	var media model.CanvasMedia
+	if json.NewDecoder(r.Body).Decode(&media) != nil {
+		Fail(w, "参考文件参数无效")
+		return
+	}
+	if err := service.SaveStudioInputs(r.Context(), &media); err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, media.Held)
+}
+
+// UploadTemporaryFile 匿名上传临时素材。
+func UploadTemporaryFile(w http.ResponseWriter, r *http.Request) {
+	link, err := service.UploadTemporaryFile(r.Context(), r.Body, r.Header.Get("Content-Type"), r.ContentLength)
+	if err != nil {
+		FailError(w, err)
+		return
+	}
+	OK(w, link)
 }
 
 // RegisterDirectFile 登记浏览器已直传至用户 WebDAV 的文件。

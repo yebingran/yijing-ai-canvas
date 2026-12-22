@@ -93,7 +93,11 @@ func AITTSVoices(w http.ResponseWriter, r *http.Request) {
 		Fail(w, "缺少模型名称")
 		return
 	}
-	proxyAIGetRequest(w, r, "/tts/voices?model="+url.QueryEscape(modelName))
+	path := "/tts/voices?model=" + url.QueryEscape(modelName)
+	if kind := strings.TrimSpace(r.URL.Query().Get("kind")); kind != "" {
+		path += "&kind=" + url.QueryEscape(kind)
+	}
+	proxyAIGetRequest(w, r, path)
 }
 
 func proxyAIGetRequest(w http.ResponseWriter, r *http.Request, path string) {
@@ -114,13 +118,24 @@ func proxyAIGetRequest(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	upstreamPath := resolveAIProxyPath(channel, modelName, path)
-	request, err := http.NewRequest(http.MethodGet, resolveAIProxyURL(channel, modelName, upstreamPath), nil)
+	method := http.MethodGet
+	var request *http.Request
+	if service.IsMiniMaxChannel(channel) && service.IsMiniMaxTTSModelName(modelName) && strings.HasPrefix(path, "/tts/voices") {
+		method = http.MethodPost
+		upstreamPath = "/v1/get_voice"
+		request, err = http.NewRequest(method, resolveAIProxyURL(channel, modelName, upstreamPath), strings.NewReader(`{"voice_type":"system"}`))
+	} else {
+		request, err = http.NewRequest(method, resolveAIProxyURL(channel, modelName, upstreamPath), nil)
+	}
 	if err != nil {
 		Fail(w, "AI 接口请求失败")
 		return
 	}
 	service.SetModelChannelAuthHeader(request, channel)
-	copyAIResponse(w, request, channel, aiLogContext{StartedAt: startedAt, Endpoint: path, Method: http.MethodGet, Model: modelName, Channel: channel, UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), RequestBody: summarizeQueryParams(r.URL.Query())}, nil)
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	copyAIResponse(w, request, channel, aiLogContext{StartedAt: startedAt, Endpoint: path, Method: method, Model: modelName, Channel: channel, UserID: user.ID, UserDisplayName: firstNonEmpty(user.DisplayName, user.Username), RequestBody: summarizeQueryParams(r.URL.Query())}, nil)
 }
 
 func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
@@ -134,6 +149,12 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	user, ok := service.UserFromContext(r.Context())
 	if !ok {
 		Fail(w, "未登录或权限不足")
+		return
+	}
+	videoAnalysisID := r.Header.Get("X-Canvas-Video-Analysis-ID")
+	redactVideoFrames := path == "/chat/completions" && videoAnalysisID != ""
+	if redactVideoFrames && !service.CanUseCanvasVideoAnalysis(videoAnalysisID, user.ID) {
+		Fail(w, "视频分析已结束或不存在")
 		return
 	}
 	channel, userChannelID, err := selectAIRequestChannel(user, modelName, r.Header.Get("X-Model-Channel-ID"), r.Header.Get(userModelChannelHeader), true)
@@ -163,7 +184,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	if err != nil {
 		log.Printf("AI proxy normalize %s request failed: model=%s err=%v", prepared.failureLabel, modelName, err)
 		message := "AI 接口请求失败"
-		if prepared.failureLabel == "MiMo TTS" || prepared.failureLabel == "AutoDL" {
+		if prepared.failureLabel == "MiMo TTS" || prepared.failureLabel == "MiniMax TTS" || prepared.failureLabel == "AutoDL" {
 			message = err.Error()
 		}
 		Fail(w, message)
@@ -187,6 +208,20 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
+	if service.IsUCloudChannel(channel) && (path == "/images/generations" || path == "/images/edits") {
+		if err := service.PrepareUCloudImageRequest(request, channel); err != nil {
+			log.Printf("AI proxy prepare UCloud image failed: model=%s err=%v", modelName, err)
+			Fail(w, err.Error())
+			return
+		}
+	}
+	if service.IsUCloudChannel(channel) && path == "/audio/speech" {
+		if err := service.PrepareUCloudAudioRequest(request, channel); err != nil {
+			log.Printf("AI proxy prepare UCloud audio failed: model=%s err=%v", modelName, err)
+			Fail(w, err.Error())
+			return
+		}
+	}
 	if credits > 0 {
 		if err := service.ConsumeUserCredits(user.ID, modelName, credits, upstreamPath); err != nil {
 			FailError(w, err)
@@ -202,7 +237,7 @@ func proxyAIRequest(w http.ResponseWriter, r *http.Request, path string) {
 		UserID:          user.ID,
 		UserDisplayName: firstNonEmpty(user.DisplayName, user.Username),
 		Credits:         credits,
-		RequestBody:     summarizeAIRequest(body, contentType),
+		RequestBody:     summarizeAIRequest(body, contentType, redactVideoFrames),
 	}, func() {
 		if credits > 0 && ctx.Err() == nil {
 			if err := service.RefundUserCredits(user.ID, modelName, credits, upstreamPath); err != nil {
@@ -338,13 +373,13 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func summarizeAIRequest(body []byte, contentType string) string {
+func summarizeAIRequest(body []byte, contentType string, redactVideoFrames ...bool) string {
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		return summarizeMultipartAIRequest(body, contentType)
 	}
 	var payload any
 	if err := json.Unmarshal(body, &payload); err == nil {
-		redactLargeImages(&payload)
+		redactLargeImages(&payload, len(redactVideoFrames) > 0 && redactVideoFrames[0])
 		if encoded, err := json.MarshalIndent(payload, "", "  "); err == nil {
 			return string(encoded)
 		}
@@ -401,26 +436,40 @@ func readUpstreamAIErrorMessage(body []byte, statusCode int) string {
 			return payload.Message
 		}
 	}
+	var textError struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &textError) == nil && strings.TrimSpace(textError.Error) != "" {
+		return textError.Error
+	}
 	if statusCode > 0 {
 		return fmt.Sprintf("AI 接口请求失败：%d", statusCode)
 	}
 	return "AI 接口请求失败"
 }
 
-func redactLargeImages(value *any) {
+func redactLargeImages(value *any, redactVideoFrames bool) {
 	switch typed := (*value).(type) {
 	case map[string]any:
+		if redactVideoFrames {
+			if inline, ok := typed["inlineData"].(map[string]any); ok {
+				mimeType, _ := inline["mimeType"].(string)
+				if data, ok := inline["data"].(string); ok && strings.HasPrefix(mimeType, "image/") {
+					inline["data"] = fmt.Sprintf("[redacted media/string len=%d]", len(data))
+				}
+			}
+		}
 		for key, item := range typed {
 			if text, ok := item.(string); ok && (strings.HasPrefix(text, "data:image/") || strings.HasPrefix(text, "data:video/") || strings.HasPrefix(text, "data:audio/") || len(text) > 2048 && looksLikeBase64(text)) {
 				typed[key] = fmt.Sprintf("[redacted media/string len=%d]", len(text))
 				continue
 			}
-			redactLargeImages(&item)
+			redactLargeImages(&item, redactVideoFrames)
 			typed[key] = item
 		}
 	case []any:
 		for index, item := range typed {
-			redactLargeImages(&item)
+			redactLargeImages(&item, redactVideoFrames)
 			typed[index] = item
 		}
 	}
@@ -529,6 +578,36 @@ func readAIRequestCount(body []byte, contentType string, video bool) int {
 		return 1
 	}
 	return count
+}
+
+func readAIRequestResolution(body []byte, contentType string) string {
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		_, params, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			return ""
+		}
+		form, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).ReadForm(32 << 20)
+		if err != nil {
+			return ""
+		}
+		defer form.RemoveAll()
+		for _, field := range []string{"resolution_name", "resolution"} {
+			if values := form.Value[field]; len(values) > 0 {
+				return values[0]
+			}
+		}
+		return ""
+	}
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	return firstNonEmpty(
+		readStringPath(payload, "resolution_name"),
+		readStringPath(payload, "resolution"),
+		readStringPath(payload, "parameters.resolution"),
+		readStringPath(payload, "_parameterTranslation.variables.resolution"),
+	)
 }
 
 func resolveAIProxyURL(channel model.ModelChannel, modelName string, path string) string {

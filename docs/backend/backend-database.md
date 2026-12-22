@@ -11,6 +11,8 @@ description: 当前后端主要数据表与字段说明
 
 后端使用 GORM 管理数据库连接和表结构迁移。
 
+模型中的短字符串字段通过 `gorm:"size:N"` 明确最大长度，在 MySQL、PostgreSQL 中使用对应的 `varchar`；SQLite 仍使用 `text`。正文、JSON、URL 等长内容继续使用文本类型。
+
 支持的存储驱动：
 
 - `sqlite`
@@ -36,6 +38,7 @@ description: 当前后端主要数据表与字段说明
 - `canvas_projects`
 - `user_configs`
 - `storage_objects`
+- `storage_object_refs`
 
 后续新增表时再同步补充本文档，未实际使用的规划表不提前写入。
 
@@ -46,16 +49,13 @@ description: 当前后端主要数据表与字段说明
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | string | 主键 |
-| `username` | string | 用户名，唯一索引 |
+| `username` | string | 用户名，最长 64 个字符，唯一索引 |
 | `password` | string | 密码哈希 |
 | `email` | string | 邮箱 |
 | `display_name` | string | 昵称 |
 | `avatar_url` | string | 头像地址 |
 | `role` | string | 角色：`user`、`admin` |
 | `credits` | decimal(20,2) | 算力点余额 |
-| `aff_code` | string | 用户自己的邀请码，唯一索引 |
-| `aff_count` | number | 已邀请用户数量，冗余统计字段 |
-| `inviter_id` | string | 邀请人用户 ID |
 | `github_id` | string | GitHub 用户 ID |
 | `linux_do_id` | string | Linux.do 用户 ID |
 | `wechat_id` | string | 微信用户 ID |
@@ -90,7 +90,7 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `id` | string | 文件 ID，前端存储 key 使用 `server:<id>` |
 | `provider_id` | string | 创建文件时使用的 S3/R2 或 WebDAV Provider ID |
 | `bucket` | string | S3/R2 Bucket；WebDAV 为空 |
-| `object_key` | string | Provider 内相对对象路径，唯一索引 |
+| `object_key` | string | Provider 内相对对象路径 |
 | `public_url` | string | S3/R2 可选公开地址；WebDAV 为空并通过 `/api/files/:id/content` 读取 |
 | `mime_type` | string | 媒体 MIME 类型 |
 | `bytes` | number | 文件字节数 |
@@ -100,7 +100,14 @@ S3/R2 与 WebDAV 共用的媒体文件索引表，不保存画布、素材列表
 | `direct` | boolean | 是否由登录用户的浏览器直接上传至 WebDAV |
 | `created_by` | string | 创建用户 ID |
 | `created_at` | string | 创建时间 |
-| `deleted_at` | string | 预留字段；当前删除链路直接删除索引记录 |
+| `deleted_at` | string | 首次领取删除任务的时间，非空时禁止重新引用 |
+| `storage_target` | string | 个人配置按账号、管理员配置按配置 ID 区分，同时核对存储类型、地址、桶及 WebDAV 用户名。标识不含密钥或显示名称。旧文件按原配置 ID 和桶名匹配 |
+| `gc_at` | bigint | NULL 沿用原删除逻辑，-3 标记已删除的公开链接以拒绝迟到保存，-2 表示执行中，-1 表示后台托管，0 表示待删，正数为下次可领取的 Unix 毫秒时间。待同步引用只暂缓一次，60 秒后按实际引用判断 |
+| `attempts` | int | 已失败次数，依次等待 5 秒、1 分钟、5 分钟，后续每次等待 5 分钟 |
+
+### storage_object_refs
+
+`(object_id, source)` 为联合主键。业务引用与撤销记录分开保存。公共素材使用 `library:<asset_id>` 引用其媒体与封面；删除公共素材时释放对应引用。自动清理还会排除被 `assets.storage_object_id` 使用的源文件。会话断开 60 秒后释放撤销引用，重连取消释放。
 
 ### prompts
 
@@ -375,7 +382,7 @@ Bridge 持久化请求队列表。普通执行请求由服务端按设备分配�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `key` | string | 主键：`public`、`private`、`agent-skills-initialized` |
+| `key` | string | 主键：`public`、`private`、`agent-skills-initialized`、`prompt-sources` |
 | `value` | json | 配置内容 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
@@ -412,6 +419,7 @@ Bridge 持久化请求队列表。普通执行请求由服务端按设备分配�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `model` | string | 模型名称 |
+| `resolution` | string | 可选，视频分辨率覆盖价；未匹配时使用同模型未设置分辨率的默认单价 |
 | `credits` | number | 图片每张、视频每秒、文本和音频每次调用预扣的算力点，最多保留两位小数；视频智能时长 `-1` 按 15 秒计算，未配置默认不扣除 |
 
 `auth.linuxDo` 当前字段：
