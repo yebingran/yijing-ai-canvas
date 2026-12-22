@@ -1,0 +1,53 @@
+name: Publish Yijing v0.8.7
+on:
+  push:
+    branches: ["codex/publish-v087"]
+permissions:
+  contents: write
+  packages: write
+  actions: read
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  TARGET_SHA: 317fdf347383dc3fce1442dfa90c113665a34c09
+  SOURCE_IMAGE: ghcr.io/yebingran/yijing-ai-canvas:317fdf3
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 317fdf347383dc3fce1442dfa90c113665a34c09
+      - name: Require successful release checks
+        run: |
+          result=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${TARGET_SHA}&event=push" --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion')
+          test "$result" = success
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish verified multi-architecture image
+        run: |
+          docker buildx imagetools inspect "$SOURCE_IMAGE" --raw > /tmp/source-index.json
+          python3 - <<'PY'
+          import json
+          data = json.load(open('/tmp/source-index.json'))
+          platforms = {(m.get('platform', {}).get('os'), m.get('platform', {}).get('architecture')) for m in data['manifests']}
+          assert {('linux', 'amd64'), ('linux', 'arm64')} <= platforms, platforms
+          PY
+          docker buildx imagetools create -t ghcr.io/yebingran/yijing-ai-canvas:v0.8.7 "$SOURCE_IMAGE"
+      - name: Publish release and version tag
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          log = Path('CHANGELOG.md').read_text()
+          notes = log.split('## v0.8.7\n', 1)[1].split('\n## ', 1)[0].strip()
+          notes += '\n\n秘塔 HappyWan 配置：协议 MiniMax & METASO，Base URL https://metaso.cn，模型 happywan。原 /api/minimax 前缀地址也可继续使用。\n'
+          notes += '\n镜像：ghcr.io/yebingran/yijing-ai-canvas:v0.8.7\n支持 linux/amd64 和 linux/arm64。请在 1Panel 手动更新，保留现有数据目录与环境配置。\n'
+          notes += '\nGitHub CI 已覆盖接口创建与轮询、参数边界、失败与取消状态及既有渠道回归；真实账号生成请部署后验收。\n'
+          Path('/tmp/release-notes.md').write_text(notes)
+          PY
+          gh release create v0.8.7 --target "$TARGET_SHA" --title "翼镜 v0.8.7 · 修复秘塔 HappyWan" --notes-file /tmp/release-notes.md
+          actual=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v0.8.7" --jq .object.sha)
+          test "$actual" = "$TARGET_SHA"
