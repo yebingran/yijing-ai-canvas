@@ -104,7 +104,7 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
         const width = key === "width" ? next : dimensions.width;
         const height = key === "height" ? next : dimensions.height;
         const pixels = width * height;
-        const nearestResolution = ["480", "720", "1080", "2k", "4k"].reduce((nearest, candidate) => {
+        const nearestResolution = (metasoHappyWan ? ["480", "720", "1080"] : ["480", "720", "1080", "2k", "4k"]).reduce((nearest, candidate) => {
             const [candidateWidth, candidateHeight] = seedancePixelLabel(candidate, "16:9").split("x").map(Number);
             const [nearestWidth, nearestHeight] = seedancePixelLabel(nearest, "16:9").split("x").map(Number);
             return Math.abs(candidateWidth * candidateHeight - pixels) < Math.abs(nearestWidth * nearestHeight - pixels)
