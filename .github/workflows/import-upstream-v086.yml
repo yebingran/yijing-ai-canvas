@@ -1,0 +1,18 @@
+name: Import upstream history v086
+on:
+  push:
+    branches: ["codex/import-upstream-v086"]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import authorized official history
+        run: |
+          git remote add upstream https://github.com/tigerowo/infinite-canvas.git
+          git fetch upstream 42866f1829078049723987090cec515f143edd53
+          git push origin FETCH_HEAD:refs/heads/codex/upstream-v086
